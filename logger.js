@@ -1,94 +1,103 @@
-// logger.js — activityLogs/{logId} (append-only audit log) + user ki apni history
-import { auth, db } from "./firebase-config.js";
+/* =====================================================================
+   logger.js — Activity / audit log (append-only) + "last active" heartbeat
+   Rules ke mutabiq sirf CREATE hota hai; update/delete kisi ke liye allowed nahi.
+   ===================================================================== */
+import { db, auth, LOG_QUERY_TEXT, HEARTBEAT_MS } from "./firebase-config.js";
 import {
-  collection,
-  addDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  getDocs,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  collection, addDoc, query, where, orderBy, limit, getDocs, doc, updateDoc, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-export const EVENT_TYPES = ["login", "logout", "section_view", "query", "bookmark", "access_denied", "admin_export"];
-const VALID = new Set(EVENT_TYPES);
+export const EVENT_TYPES = ["login", "logout", "section_view", "query", "bookmark"];
 
-// Client-side spam guard: max 30 events / minute (server-side guard ke liye App Check lagao)
-const stamps = [];
-function underRateLimit() {
+/* control characters hatao, spaces ek karo, length limit lagao */
+function clean(s, max) {
+  return String(s == null ? "" : s).replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+/* privacy: email / phone jaisi cheezein query text se hata do */
+function redact(s) {
+  return String(s == null ? "" : s)
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
+    .replace(/\+?\d[\d\s-]{8,}\d/g, "[num]");
+}
+export function deviceInfo() {
+  const n = navigator, s = window.screen || {};
+  const platform = (n.userAgentData && n.userAgentData.platform) || n.platform || "";
+  return clean([platform, (s.width || 0) + "x" + (s.height || 0), n.language || "", (n.userAgent || "").slice(0, 80)].join(" | "), 200);
+}
+
+let lastKey = "", lastAt = 0, bucket = [];
+
+/* meta: { section, topic, queryText } — sab optional */
+export async function logEvent(type, meta) {
+  meta = meta || {};
+  const u = auth.currentUser;
+  if (!u || EVENT_TYPES.indexOf(type) === -1) return false;
   const now = Date.now();
-  while (stamps.length && now - stamps[0] > 60000) stamps.shift();
-  if (stamps.length >= 30) return false;
-  stamps.push(now);
-  return true;
-}
+  const key = type + "|" + (meta.section || "") + "|" + (meta.topic || "");
+  if (type === "section_view" && key === lastKey && now - lastAt < 3000) return false; // double-tap spam roko
+  bucket = bucket.filter(function (t) { return now - t < 60000; });
+  if (bucket.length >= 30) return false; // client-side limit: 30 events / minute
+  bucket.push(now);
+  lastKey = key; lastAt = now;
 
-// Control chars, < >, email aur lambe numbers (phone/card jaise) hata/mask karke length limit lagata hai
-export function sanitize(value, max = 300) {
-  if (typeof value !== "string") return "";
-  let t = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/[<>]/g, "");
-  t = t
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
-    .replace(/\d{9,}/g, "[num]")
-    .replace(/\s+/g, " ")
-    .trim();
-  return t.slice(0, max);
-}
-
-function deviceInfo() {
-  const nav = navigator;
-  const uad = nav.userAgentData;
-  const ua = String(nav.userAgent || "");
-  return {
-    platform: String((uad && uad.platform) || nav.platform || "").slice(0, 40),
-    mobile: uad && typeof uad.mobile === "boolean" ? uad.mobile : /Mobi|Android|iPhone|iPad/i.test(ua),
-    lang: String(nav.language || "").slice(0, 20),
-    screen: String(screen.width) + "x" + String(screen.height),
-    ua: ua.slice(0, 200)
+  const data = {
+    uid: u.uid,
+    email: (u.email || "").toLowerCase(),
+    name: clean(u.displayName, 100),
+    eventType: type,
+    section: clean(meta.section, 60),
+    topic: clean(meta.topic, 100),
+    deviceInfo: deviceInfo(),
+    ts: serverTimestamp()
   };
-}
-
-// Kabhi throw nahi karta — logging fail ho to app nahi rukta
-export async function logEvent(eventType, extra = {}) {
+  if (type === "query" && LOG_QUERY_TEXT && meta.queryText) data.queryText = clean(redact(meta.queryText), 200);
   try {
-    const user = auth && auth.currentUser;
-    if (!user || !VALID.has(eventType)) return false;
-    if (!underRateLimit()) return false;
-    const data = {
-      uid: user.uid,
-      email: String(user.email || "").toLowerCase(),
-      name: sanitize(String(user.displayName || ""), 100),
-      eventType,
-      section: sanitize(String(extra.section || ""), 60),
-      topic: sanitize(String(extra.topic || ""), 120),
-      queryText: sanitize(String(extra.queryText || ""), 300),
-      deviceInfo: deviceInfo(),
-      createdAt: serverTimestamp()
-    };
     await addDoc(collection(db, "activityLogs"), data);
     return true;
   } catch (e) {
-    console.warn("log failed:", (e && e.code) || e);
+    console.warn("activity log nahi ho paya:", e && (e.code || e.message));
     return false;
   }
 }
 
-// User apni khud ki recent history (rules: sirf resource.data.uid == auth.uid)
-// Composite index chahiye: uid ASC + createdAt DESC (firestore.indexes.json)
-export async function getMyHistory(n = 50) {
-  const user = auth && auth.currentUser;
-  if (!user) return [];
-  const count = Math.min(Math.max(Number(n) || 50, 1), 200);
-  const qy = query(
+/* ---- heartbeat: users/{uid}.lastActiveAt ---- */
+let hb = null;
+function beat() {
+  const u = auth.currentUser;
+  if (!u || document.visibilityState !== "visible") return;
+  updateDoc(doc(db, "users", u.uid), { lastActiveAt: serverTimestamp() }).catch(function () {});
+}
+function onVis() { if (document.visibilityState === "visible") beat(); }
+export function startHeartbeat() {
+  stopHeartbeat();
+  hb = setInterval(beat, HEARTBEAT_MS);
+  document.addEventListener("visibilitychange", onVis);
+}
+export function stopHeartbeat() {
+  if (hb) { clearInterval(hb); hb = null; }
+  document.removeEventListener("visibilitychange", onVis);
+}
+
+/* ---- user apni hi history dekhe (rules: uid == auth.uid) ---- */
+export async function loadMyHistory(n) {
+  const u = auth.currentUser;
+  if (!u) return [];
+  const q = query(
     collection(db, "activityLogs"),
-    where("uid", "==", user.uid),
-    orderBy("createdAt", "desc"),
-    limit(count)
+    where("uid", "==", u.uid),
+    orderBy("ts", "desc"),
+    limit(Math.min(Number(n) || 50, 200))
   );
-  const snap = await getDocs(qy);
-  return snap.docs.map((d) => {
+  const snap = await getDocs(q);
+  return snap.docs.map(function (d) {
     const x = d.data();
-    return { id: d.id, ...x, createdAt: x.createdAt && x.createdAt.toDate ? x.createdAt.toDate() : null };
+    return {
+      id: d.id,
+      eventType: x.eventType,
+      section: x.section || "",
+      topic: x.topic || "",
+      queryText: x.queryText || "",
+      ts: x.ts && x.ts.toDate ? x.ts.toDate() : null
+    };
   });
 }
