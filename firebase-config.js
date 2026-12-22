@@ -1,86 +1,64 @@
-// firebase-config.js — SIRF yahi file hai jisme tumhe apni values bharni hain.
-// Firebase web config SECRET nahi hota (public identifier hai). Asli security Firestore Rules + App Check se aati hai.
-// KABHI yahan AI API key / service-account / secret mat daalna.
+/* =====================================================================
+   firebase-config.js
+   Yahin apni Firebase details bharni hain. Baaki files isse import karti hain.
+   NOTE: Firebase web "apiKey" secret nahi hota (yeh sirf project ki pehchaan hai).
+   Asli suraksha Firestore Rules + App Check + Authorized domains se aati hai.
+   ===================================================================== */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-check.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFunctions } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js";
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {
-  initializeAuth,
-  indexedDBLocalPersistence,
-  browserLocalPersistence,
-  browserSessionPersistence,
-  browserPopupRedirectResolver
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {
-  initializeAppCheck,
-  ReCaptchaV3Provider,
-  getToken
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
+/* 1) Firebase Console > Project settings > Your apps > Web app (</>) se copy karo */
+/* =====================================================================
+   firebase-config.js
+   Yahin apni Firebase details bharni hain. Baaki files isse import karti hain.
+   NOTE: Firebase web "apiKey" secret nahi hota (yeh sirf project ki pehchaan hai).
+   Asli suraksha Firestore Rules + App Check + Authorized domains se aati hai.
+   ===================================================================== */
 
-// 1) Firebase Console > Project settings > Your apps > Web app > Config
+/* 1) Firebase Console > Project settings > Your apps > Web app (</>) se copy karo */
 export const firebaseConfig = {
-  apiKey: "PASTE_FIREBASE_WEB_API_KEY",
-  authDomain: "PASTE_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  storageBucket: "PASTE_PROJECT_ID.appspot.com",
-  messagingSenderId: "PASTE_SENDER_ID",
-  appId: "PASTE_APP_ID"
-};
+  apiKey: "AIzaSyAoxS7ar0yrrUtwT1lo-f0J8Sef2oJmkqY", 
+  authDomain :"islamic-ai-29361.firebaseapp.com", 
+  projectId :"islamic-ai-29361",  
+  messagingSenderId :"191735441381",   
+  appId :"1:191735441381:web:598e86e9a38fa8d72d710c" }
 
-// 2) Owner ka UID (Firebase Console > Authentication > Users > User UID).
-//    Pehle UID pata nahi ho to "PENDING" rehne do: login karoge to "Access Denied" screen par tumhara UID dikhega,
-//    use yahan AUR firestore.rules mein (PASTE_OWNER_UID ki jagah) daal do.
-export const OWNER_UID = "PENDING";
+/* 2) Owner ki UID. Pehli baar login karke app ke Profile page se UID copy karo,
+      phir yahan paste karo, AUR firestore.rules mein bhi wahi UID daalo. */
+export const OWNER_UID = "QLQePBFgefeqZhJpiT2cK6q446k1";
 
-// 3) App Check (reCAPTCHA v3) site key — guidance README mein. Khaali rakho to App Check off rahega.
+/* 3) App Check (reCAPTCHA v3 site key). Khaali chhodo to App Check band rahega. */
 export const APP_CHECK_SITE_KEY = "";
 
-// 4) AI backend (Cloud Function / proxy) ka URL. Khaali rakho to AI "not connected" dikhayega.
-export const AI_PROXY_URL = "";
+/* 4) Cloud Function ka region (functions/index.js mein bhi wahi hona chahiye) */
+export const FUNCTIONS_REGION = "asia-south1";
 
-export const CONFIGURED = ![
-  firebaseConfig.apiKey,
-  firebaseConfig.projectId,
-  firebaseConfig.appId
-].some((v) => !v || String(v).startsWith("PASTE"));
+/* 5) Privacy / kharcha controls */
+export const LOG_QUERY_TEXT = true;       // false = user ka search/sawal text log nahi hoga
+export const HEARTBEAT_MS = 120000;       // "last active" update har 2 minute (sirf jab app khula ho)
+export const ONLINE_WINDOW_MS = 300000;   // 5 minute ke andar active = Online
 
-export let app = null;
-export let auth = null;
-export let db = null;
-export let appCheck = null;
+export const configReady =
+  !!firebaseConfig.apiKey &&
+  !/PASTE_|YOUR_PROJECT_ID/.test(firebaseConfig.apiKey + " " + firebaseConfig.projectId + " " + firebaseConfig.appId);
 
-if (CONFIGURED) {
-  app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
-  if (APP_CHECK_SITE_KEY) {
-    // localhost par development ke liye debug token (console mein token print hota hai)
-    if (["localhost", "127.0.0.1"].includes(location.hostname)) {
-      self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    }
-    try {
-      appCheck = initializeAppCheck(app, {
-        provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
-        isTokenAutoRefreshEnabled: true
-      });
-    } catch (e) {
-      console.warn("App Check init failed:", e);
-    }
+if (configReady && APP_CHECK_SITE_KEY) {
+  // Local testing (localhost) par debug token chalta hai; console mein jo token print ho use
+  // Firebase Console > App Check > Apps > Manage debug tokens mein register karo.
+  if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
   }
-
-  // Mobile in-app browsers mein IndexedDB block ho sakta hai, isliye fallback persistence list
-  auth = initializeAuth(app, {
-    persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
-    popupRedirectResolver: browserPopupRedirectResolver
+  initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(APP_CHECK_SITE_KEY),
+    isTokenAutoRefreshEnabled: true
   });
-  db = getFirestore(app);
 }
 
-export async function getAppCheckToken() {
-  if (!appCheck) return "";
-  try {
-    const t = await getToken(appCheck, false);
-    return t && t.token ? t.token : "";
-  } catch (e) {
-    return "";
-  }
-}
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export const functions = getFunctions(app, FUNCTIONS_REGION);
