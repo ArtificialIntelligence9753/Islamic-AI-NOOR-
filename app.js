@@ -123,7 +123,6 @@ async function renderHome() {
     '<div class="card center"><div class="muted">' + _t("Assalamu Alaikum") + '</div>' +
     '<h2 id="hj">&nbsp;</h2><div id="hg" class="muted"></div>' +
     '<button class="chip" data-go="score" id="hs" style="margin-top:8px"></button></div>' +
-    '<div class="card" id="daCard"><b>' + _t("Ayah of the Day") + '</b><div id="da" class="muted" style="margin-top:6px">' + _t("Loading...") + '</div></div>' +
     tilesHtml([["quran", "📖", _t("Quran")], ["namaz", "🕌", _t("Prayer")], ["tasbeeh", "📿", _t("Tasbeeh")],
       ["qibla", "🧭", _t("Qibla")], ["duas", "🤲", _t("Duas")], ["zakat", "🧮", _t("Zakat")], ["quiz", "❓", _t("Quiz")],
       ["hadith", "📜", _t("Hadith")], ["search", "🔎", _t("Find Verses")], ["chat", "🤖", _t("AI Chat")],
@@ -135,14 +134,7 @@ async function renderHome() {
     $("#hs").textContent = _t("🏆 Today {p} pts · 🔥 {s} day streak", { p: nxPoints(nxDay(d0, nxYmd())), s: nxStreak(d0) });
   } catch (e0) {}
   $("#hg").textContent = d.toLocaleDateString(LOCALE[LANG], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  var daData = null;
-  view.onclick = function (e) {
-    var b = e.target.closest("[data-go]");
-    if (b) { go(b.getAttribute("data-go")); return; }
-    if (e.target.closest("#da-bk") && daData) { bmToggle(daData); return; }
-    if (e.target.closest("#da-im") && daData) { shareAyahImage(daData.sn + " " + daData.s + ":" + daData.a, daData.ar, daData.tr); return; }
-    if (e.target.closest("#da-op") && daData) { go("quran"); setTimeout(function () { openSurah(daData.s, daData.a); }, 30); }
-  };
+  bindGo();
   try {
     var ds = today();
     var j = await getJSON("https://api.aladhan.com/v1/gToH/" + ds, "hijri_" + ds);
@@ -150,22 +142,6 @@ async function renderHome() {
     var h = j.data.hijri;
     $("#hj").textContent = h.day + " " + h.month.en + " " + h.year + " AH";
   } catch (e) {}
-  try {
-    var dayNum = Math.floor(Date.now() / 86400000);
-    var globalAyah = (dayNum % 6236) + 1;
-    var tr0 = store.get("tr", "ur.jalandhry");
-    var dj = await getJSON("https://api.alquran.cloud/v1/ayah/" + globalAyah + "/editions/quran-uthmani," + tr0, "daily_" + dayNum + "_" + tr0);
-    if (my !== token) return;
-    var aEd = dj.data.filter(function (x) { return x.edition.identifier === "quran-uthmani"; })[0];
-    var tEd = dj.data.filter(function (x) { return x.edition.identifier === tr0; })[0];
-    if (aEd && tEd) {
-      var atext = (aEd.numberInSurah === 1 && aEd.surah.number !== 1) ? stripBism(aEd.text) : aEd.text;
-      daData = { s: aEd.surah.number, sn: aEd.surah.englishName, a: aEd.numberInSurah, ar: atext, tr: tEd.text };
-      $("#da").innerHTML = '<div class="ar sm">' + esc(atext) + '</div><div class="tr">' + esc(tEd.text) + '</div>' +
-        '<div class="muted" style="margin-top:4px">' + esc(aEd.surah.englishName) + " " + daData.s + ":" + daData.a + '</div>' +
-        '<div class="btns" style="margin-top:6px"><button class="pbtn" id="da-bk">⭐</button><button class="pbtn" id="da-im">📷</button><button class="pbtn" id="da-op">📖 ' + _t("Open") + '</button></div>';
-    }
-  } catch (e2) {}
 }
 
 function renderMore() {
@@ -212,7 +188,7 @@ async function renderQuran() {
     var b = e.target.closest("[data-sec]");
     if (b) { store.set("qsec", b.getAttribute("data-sec")); renderQuran(); }
   };
-  if (last) $("#cont").onclick = function () { openSurah(last.n, last.a); };
+  if (last) $("#cont").onclick = function () { openSurah(last.n); };
 
   var list;
   try {
@@ -284,7 +260,7 @@ async function openSurah(n, focus) {
   var rec = store.get("rec", "ar.alafasy");
   var ao = Object.assign({ ar: 1, sr: 1, mode: "cont", intro: "full" }, store.get("aopt", {}));
   var hasBism = (n !== 1 && n !== 9); // Surah 1 mein Bismillah khud ayat 1 hai, Surah 9 mein hai hi nahi
-  var trOpts = [["ur.jalandhry", "Urdu"], ["hi.hindi", "Hindi"], ["en.sahih", "English"], ["ta.tamil", "Tamil"]];
+  var trOpts = [["ur.jalandhry", "Urdu"], ["hi.hindi", "Hindi"], ["en.sahih", "English"]];
   var recOpts = [["ar.alafasy", "Mishary Alafasy"], ["ar.saoodshuraym", "Saud Ash-Shuraim"],
     ["ar.abdurrahmaansudais", "Abdur-Rahman As-Sudais"], ["ar.abdulbasitmurattal", "Abdul Basit (Murattal)"],
     ["ar.husary", "Mahmoud Khalil Al-Husary"], ["ar.mahermuaiqly", "Maher Al-Muaiqly"], ["ar.minshawi", "Al-Minshawi"],
@@ -502,7 +478,7 @@ async function openSurah(n, focus) {
       if (!bismUrl && urls[0] && /\/\d+\.mp3$/.test(urls[0])) bismUrl = urls[0].replace(/\/\d+\.mp3$/, "/1.mp3");
       if (my !== token) return;
     }
-    store.set("lastSurah", { n: n, name: ar.englishName, a: focus || 1 });
+    store.set("lastSurah", { n: n, name: ar.englishName });
 
     var html = '<div class="card center"><div class="ar2" style="font-size:26px">' + esc(ar.name) + "</div>" +
       "<b>" + esc(ar.englishName) + '</b><div class="muted">' + esc(ar.englishNameTranslation) + " · " + ar.numberOfAyahs + " " + _t("verses") + "</div></div>";
@@ -521,30 +497,18 @@ async function openSurah(n, focus) {
       cardData.push({ num: a.numberInSurah, ar: at, tr: t });
       return '<div class="ayah" id="ay_' + i + '"><div class="ayh"><span class="tag">' + n + ":" + a.numberInSurah +
         '</span><div class="btns"><button class="pbtn" data-bk="' + i + '">⭐</button><button class="pbtn" data-ai="' + i + '">🤖</button>' +
-        '<button class="pbtn" data-im="' + i + '">📷</button><button class="pbtn" data-p="' + i + '">▶</button></div></div>' +
+        '<button class="pbtn" data-p="' + i + '">▶</button></div></div>' +
         '<div class="ar">' + esc(at) + '</div><div class="tr">' + esc(t) + "</div></div>";
     }).join("");
     $("#ay").className = "";
     $("#ay").innerHTML = html;
     $("#ay").onclick = function (e) {
       var b = e.target.closest("[data-p]");
-      if (b) {
-        var pi = Number(b.getAttribute("data-p"));
-        var pd = cardData[pi];
-        if (pd) store.set("lastSurah", { n: n, name: ar.englishName, a: pd.num });
-        startAt(pi, false);
-        return;
-      }
+      if (b) { startAt(Number(b.getAttribute("data-p")), false); return; }
       var bq = e.target.closest("[data-bk]");
       if (bq) {
         var cd = cardData[Number(bq.getAttribute("data-bk"))];
         if (cd) bmToggle({ s: n, sn: ar.englishName, a: cd.num, ar: cd.ar, tr: cd.tr });
-        return;
-      }
-      var im = e.target.closest("[data-im]");
-      if (im) {
-        var di = cardData[Number(im.getAttribute("data-im"))];
-        if (di) shareAyahImage(ar.englishName + " " + n + ":" + di.num, di.ar, di.tr);
         return;
       }
       var q = e.target.closest("[data-ai]");
@@ -1182,53 +1146,6 @@ function askAI(text) {
   store.set("pendingPrompt", text);
   go("chat");
 }
-/* ---------------- AYAH IMAGE (WhatsApp share) ---------------- */
-async function shareAyahImage(ref, ar, tr) {
-  try {
-    var W = 1080, H = 1080;
-    var cv = document.createElement("canvas");
-    cv.width = W; cv.height = H;
-    var g = cv.getContext("2d");
-    var grad = g.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, "#0b3d2e"); grad.addColorStop(1, "#06241c");
-    g.fillStyle = grad; g.fillRect(0, 0, W, H);
-    g.strokeStyle = "#d4af37"; g.lineWidth = 6;
-    g.strokeRect(30, 30, W - 60, H - 60);
-    function wrap(text, font, maxW, lineH, startY) {
-      g.font = font; g.textAlign = "center"; g.fillStyle = "#f4e9c9";
-      var words = String(text || "").split(" "), line = "", y = startY, lines = [];
-      for (var i = 0; i < words.length; i++) {
-        var test = line + words[i] + " ";
-        if (g.measureText(test).width > maxW && line) { lines.push(line); line = words[i] + " "; }
-        else line = test;
-      }
-      lines.push(line);
-      lines.forEach(function (l) { g.fillText(l.trim(), W / 2, y); y += lineH; });
-      return y;
-    }
-    var y = wrap(ar, "42px 'Scheherazade New','Noto Naskh Arabic',serif", W - 140, 62, 260);
-    y += 30;
-    y = wrap(tr, "26px sans-serif", W - 160, 38, y);
-    g.font = "24px sans-serif"; g.fillStyle = "#d4af37"; g.textAlign = "center";
-    g.fillText(ref, W / 2, H - 90);
-    g.font = "20px sans-serif"; g.fillStyle = "#8fae9e";
-    g.fillText("Noor – Islam AI", W / 2, H - 50);
-    cv.toBlob(async function (blob) {
-      if (!blob) { toast(_t("Image could not be made.")); return; }
-      var file;
-      try { file = new File([blob], "ayah.png", { type: "image/png" }); } catch (e0) { file = null; }
-      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file], title: ref }); return; } catch (e) {}
-      }
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url; a.download = "noor-" + String(ref).replace(/[^a-z0-9]/gi, "_") + ".png";
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      toast(_t("Image saved ✓ — share it on WhatsApp"));
-    }, "image/png");
-  } catch (e) { toast(_t("Image could not be made.")); }
-}
 function bmList() { return store.get("bookmarks", []); }
 function bmToggle(it) {
   var l = bmList(), id = it.s + ":" + it.a, at = -1;
@@ -1244,8 +1161,7 @@ function bmToggle(it) {
 function itemsHtml(items) {
   return items.map(function (it, i) {
     return '<div class="ayah"><div class="ayh"><span class="tag">' + esc(it.sn) + " " + it.s + ":" + it.a + "</span>" +
-      '<div class="btns"><button class="pbtn" data-bk="' + i + '">⭐</button><button class="pbtn" data-ai="' + i + '">🤖</button>' +
-      '<button class="pbtn" data-im="' + i + '">📷</button><button class="pbtn" data-op="' + i + '">📖</button></div></div>' +
+      '<div class="btns"><button class="pbtn" data-bk="' + i + '">⭐</button><button class="pbtn" data-ai="' + i + '">🤖</button><button class="pbtn" data-op="' + i + '">📖</button></div></div>' +
       (it.ar ? '<div class="ar sm">' + esc(it.ar) + "</div>" : "") +
       '<div class="tr">' + esc(it.tr) + "</div></div>";
   }).join("");
@@ -1363,7 +1279,7 @@ function renderSearch() {
   view.innerHTML =
     '<div class="card"><b>' + _t("Find Verses") + '</b>' +
     "<label>" + _t("Translation") + "</label>" +
-    '<select id="stt" class="inp">' + optsHtml([["ur.jalandhry", "Urdu"], ["hi.hindi", "Hindi"], ["en.sahih", "English"], ["ta.tamil", "Tamil"]], tr0) + "</select>" +
+    '<select id="stt" class="inp">' + optsHtml([["ur.jalandhry", "Urdu"], ["hi.hindi", "Hindi"], ["en.sahih", "English"]], tr0) + "</select>" +
     '<div class="muted" style="margin:6px 0">' + _t("Choose a topic:") + '</div><div id="tps">' +
     TOPICS.map(function (t, i) { return '<button class="chip" data-tp="' + i + '">' + esc(t[0]) + "</button>"; }).join("") +
     "</div>" +
@@ -1432,12 +1348,6 @@ function renderSearch() {
     if (op) { var it = items[Number(op.getAttribute("data-op"))]; if (it) openSurah(it.s, it.a); return; }
     var bk = e.target.closest("[data-bk]");
     if (bk) { var it2 = items[Number(bk.getAttribute("data-bk"))]; if (it2) bmToggle(it2); return; }
-    var im = e.target.closest("[data-im]");
-    if (im) {
-      var di = items[Number(im.getAttribute("data-im"))];
-      if (di) shareAyahImage(di.sn + " " + di.s + ":" + di.a, di.ar, di.tr);
-      return;
-    }
     var ai = e.target.closest("[data-ai]");
     if (ai) {
       var d = items[Number(ai.getAttribute("data-ai"))];
@@ -1548,8 +1458,8 @@ function renderBookmarks() {
   view.innerHTML = '<div class="card center"><h2>' + _t("⭐ Bookmarks") + '</h2><div class="muted">' + _t("Saved only on this phone, with your account.") + '</div></div>' +
     (l.length ? l.map(function (it, i) {
       return '<div class="ayah"><div class="ayh"><span class="tag">' + esc(it.sn) + " " + esc(it.s) + ":" + esc(it.a) + "</span>" +
-        '<div class="btns"><button class="pbtn" data-ai="' + i + '">🤖</button><button class="pbtn" data-im="' + i + '">📷</button>' +
-        '<button class="pbtn" data-op="' + i + '">📖</button><button class="pbtn" data-rm="' + i + '">✕</button></div></div>' +
+        '<div class="btns"><button class="pbtn" data-ai="' + i + '">🤖</button><button class="pbtn" data-op="' + i + '">📖</button>' +
+        '<button class="pbtn" data-rm="' + i + '">✕</button></div></div>' +
         (it.ar ? '<div class="ar sm">' + esc(it.ar) + "</div>" : "") + '<div class="tr">' + esc(it.tr) + "</div></div>";
     }).join("") : '<div class="card muted center">' + _t("No bookmarks yet. Tap ⭐ in Quran or Find Verses.") + '</div>');
   view.onclick = function (e) {
@@ -1561,12 +1471,6 @@ function renderBookmarks() {
     }
     var op = e.target.closest("[data-op]");
     if (op) { var it = l[Number(op.getAttribute("data-op"))]; if (it) openSurah(it.s, it.a); return; }
-    var im = e.target.closest("[data-im]");
-    if (im) {
-      var di = l[Number(im.getAttribute("data-im"))];
-      if (di) shareAyahImage(di.sn + " " + di.s + ":" + di.a, di.ar, di.tr);
-      return;
-    }
     var ai = e.target.closest("[data-ai]");
     if (ai) {
       var d = l[Number(ai.getAttribute("data-ai"))];
@@ -1841,4 +1745,254 @@ function renderAdmin() {
     clearTimeout(nxTimer);
     nxTimer = setTimeout(function () { nxTimer = null; nxPush(); }, 4000);
   }
-  function nxP
+  function nxPush() {
+    if (!curUser) return;
+    var uid = curUser.uid, d = nxLoad(), k = nxYmd(), x = nxDay(d, k), np = 0, i;
+    for (i = 0; i < 5; i++) if (x.p[i]) np++;
+    var st = nxStreak(d);
+    var best = Math.max(nxNum(d.best, 100000), st);
+    if (best !== d.best) { d.best = best; store.set(nxKey(), d); }
+    var total = nxNum(nxTotal(d), 10000000);
+    return nxFirestore().then(function (o) {
+      var f = o.f;
+      return f.setDoc(f.doc(o.db, "scores", uid), {
+        total: total, streak: st, bestStreak: best, lastDay: k, updatedAt: f.serverTimestamp()
+      }).then(function () {
+        return f.setDoc(f.doc(o.db, "scores", uid, "days", k), {
+          date: k, tasbeeh: x.tasbeeh, quran: nxNum(x.quran, 20000), namaz: np,
+          dua: x.dua, points: nxPoints(x), updatedAt: f.serverTimestamp()
+        });
+      });
+    }).catch(function (e) {
+      try { console.warn("nx sync", e && e.code); } catch (_) {}
+    });
+  }
+  function nxPushProfile() {
+    if (!curUser) return;
+    var uid = curUser.uid, p = nxProf();
+    if (!p.nick) return;
+    var photo = typeof p.photo === "string" && p.photo.indexOf("data:image/") === 0 && p.photo.length <= 40000 ? p.photo : "";
+    nxFirestore().then(function (o) {
+      var f = o.f;
+      return f.setDoc(f.doc(o.db, "profiles", uid), {
+        nickname: p.nick, realName: p.real || "", photoData: photo, updatedAt: f.serverTimestamp()
+      });
+    }).then(function () {
+      toast(_t("Synced to cloud ✓"));
+    }).catch(function (e) {
+      toast(_t("Cloud sync failed: ") + ((e && e.code) || "error"));
+    });
+  }
+  function nxPullProfile() {
+    if (!curUser || nxPulled[curUser.uid]) return;
+    nxPulled[curUser.uid] = 1;
+    if (nxProf().nick) return;
+    var uid = curUser.uid;
+    nxFirestore().then(function (o) {
+      return o.f.getDoc(o.f.doc(o.db, "profiles", uid));
+    }).then(function (s) {
+      if (!s.exists() || !curUser || curUser.uid !== uid) return;
+      var v = s.data();
+      store.set(nxPKey(), { nick: String(v.nickname || ""), real: String(v.realName || ""), photo: String(v.photoData || "") });
+      nxHeader();
+      if ($("#nxsv")) renderProfileNx();
+    }).catch(function () {});
+  }
+  function nxFlush() {
+    clearTimeout(nxTimer);
+    nxTimer = null;
+    return Promise.resolve(nxPush());
+  }
+  function nxHeader() {
+    var b = $("#hp");
+    if (!b) return;
+    if (!curUser) { b.className = "hp"; b.textContent = "👤"; return; }
+    var p = nxProf(), src = p.photo || curUser.photoURL;
+    if (src) {
+      b.className = "hp";
+      b.innerHTML = '<img alt="" referrerpolicy="no-referrer" src="' + esc(src) + '">';
+    } else {
+      b.className = "hp ltr";
+      b.textContent = String(p.nick || curUser.displayName || curUser.email || "?").charAt(0).toUpperCase();
+    }
+  }
+  /* Cloud se pichhle din wapas lao (local data gaya ho to). Namaz ka sirf count cloud mein hai, isliye tick Fajr se bharte hain. */
+  function nxPullScores() {
+    if (!curUser) return;
+    var uid = curUser.uid;
+    nxFirestore().then(function (o) {
+      var f = o.f;
+      return f.getDocs(f.query(f.collection(o.db, "scores", uid, "days"), f.orderBy("date", "desc"), f.limit(130)));
+    }).then(function (snap) {
+      if (!curUser || curUser.uid !== uid) return;
+      var d = nxLoad(), changed = 0;
+      snap.forEach(function (s) {
+        var v = s.data(), k = String(v.date || s.id);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+        var x = nxDay(d, k), before = nxPoints(x), i, have = 0;
+        x.tasbeeh = Math.max(x.tasbeeh, nxNum(v.tasbeeh, 100000));
+        x.quran = Math.max(x.quran, nxNum(v.quran, 20000));
+        x.dua = Math.max(x.dua, nxNum(v.dua, 1000));
+        for (i = 0; i < 5; i++) if (x.p[i]) have++;
+        var want = nxNum(v.namaz, 5);
+        for (i = 0; i < 5 && have < want; i++) if (!x.p[i]) { x.p[i] = 1; have++; }
+        if (nxPoints(x) !== before) changed++;
+      });
+      if (changed) {
+        store.set(nxKey(), d);
+        toast(_t("Score restored from cloud ✓"));
+        if ($("#nxs")) renderScore();
+      }
+    }).catch(function () {});
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && nxTimer) { clearTimeout(nxTimer); nxTimer = null; nxPush(); }
+  });
+  function nxMountAdmin() {
+    var r = $("#admroot");
+    if (!r || !isOwner(curUser)) return;
+    var box = document.createElement("div");
+    box.id = "nxadm";
+    r.insertAdjacentElement("beforebegin", box);
+    import("./admin-nx.js").then(function (m) {
+      if (!isOwner(curUser) || !$("#nxadm")) return;
+      m.mountNx($("#nxadm"), curUser);
+    }).catch(function (e) {
+      box.innerHTML = '<div class="card">' + _t("Could not load the score panel: ") + esc(e && e.message) + "</div>";
+    });
+  }
+/* ---------------- NAVIGATION ---------------- */
+var tabs = {
+  home: renderHome, quran: renderQuran, namaz: renderNamaz, tasbeeh: renderTasbeeh, more: renderMore,
+  qibla: renderQibla, duas: renderDuas, zakat: renderZakat, quiz: renderQuiz,
+  hadith: renderHadith, search: renderSearch, chat: renderChat,
+  bookmarks: renderBookmarks, history: renderHistory, profile: renderProfileNx, score: renderScore, admin: renderAdmin
+};
+var navOf = { qibla: "more", duas: "more", zakat: "more", quiz: "more", hadith: "more", search: "more",
+  bookmarks: "more", history: "more", profile: "more", score: "more", admin: "more" };
+function go(name) {
+  if (!tabs[name] || !curUser) return;
+  var on = navOf[name] || name;
+  var btns = document.querySelectorAll("#nav button");
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].classList.toggle("on", btns[i].getAttribute("data-tab") === on);
+  }
+  window.scrollTo(0, 0);
+  track("section_view", { section: name }); nxOnGo(name);
+  tabs[name]();
+}
+document.getElementById("nav").addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-tab]");
+  if (b) go(b.getAttribute("data-tab"));
+});
+document.getElementById("hp").addEventListener("click", function () { go("profile"); });
+
+/* ---------------- LOGIN GATE + BOOT ---------------- */
+var gate = document.getElementById("gate");
+var shell = document.getElementById("shell");
+function showGate(kind, msg) {
+  begin();
+  shell.hidden = true;
+  gate.hidden = false;
+  var h = '<div class="gbox"><div class="glogo">☪ Noor <span class="aib">AI</span></div>';
+  if (kind === "loading") {
+    h += '<div class="muted">' + _t("Loading...") + '</div>';
+  } else if (kind === "login") {
+    h += '<div class="muted" style="line-height:1.7;margin-bottom:14px">' + _t("Quran, Prayer, Hadith, Duas and AI — all in one place.") + '<br>' + _t("Log in with Google to get started.") + '</div>' +
+      '<button class="btn gbtn" id="gl">' + _t("Log in with Google") + '</button>' +
+      (msg ? '<div class="gerr">' + esc(msg) + "</div>" : "") +
+      '<div class="muted" style="margin-top:14px;font-size:12px;line-height:1.6">' + _t("Your name, email and activity are recorded when you log in. ") +
+      _t("If the login window does not open, open the link in Chrome (an in-app browser can block Google login).") + "</div>";
+  } else if (kind === "denied") {
+    h += '<div class="gerr" style="font-size:16px">' + _t("⛔ Access Denied") + '</div><div class="muted" style="margin:10px 0;line-height:1.7">' + esc(msg || _t("Your account is not approved for this app. Ask the owner to add you to the allowlist.")) + "</div>" +
+      '<button class="btn alt" id="gs">' + _t("Log in with another account") + '</button>';
+  } else if (kind === "setup") {
+    h += '<div class="gerr" style="text-align:left;line-height:1.7">' + _t("⚙ Setup needed: ") + '<b>firebase-config.js</b>' + _t(" — paste your Firebase details (apiKey, authDomain, projectId, appId) there.") + '</div>';
+  } else {
+    h += '<div class="gerr">❌ ' + esc(msg || _t("Something went wrong")) + '</div><div class="bar" style="justify-content:center;margin-top:12px"><button class="btn" id="gr">' + _t("Try again") + '</button><button class="btn alt" id="gs">' + _t("Sign out") + '</button></div>';
+  }
+  if (kind !== "loading" && kind !== "setup") h += '<div style="margin-top:14px"><select id="glg" class="inp" aria-label="Language">' + optsHtml(LANGS, LANG) + "</select></div>";
+  gate.innerHTML = h + "</div>";
+  var glg = document.getElementById("glg");
+  if (glg) glg.onchange = function () { setLang(this.value, true); };
+  var gl = document.getElementById("gl");
+  if (gl) gl.onclick = async function () {
+    gl.disabled = true;
+    try { await signInWithGoogle(); } catch (e) { showGate("login", authMsg(e)); }
+    var g2 = document.getElementById("gl");
+    if (g2) g2.disabled = false;
+  };
+  var gs = document.getElementById("gs");
+  if (gs) gs.onclick = function () { signOutUser({ log: false }).catch(function () {}); };
+  var gr = document.getElementById("gr");
+  if (gr) gr.onclick = function () { location.reload(); };
+}
+
+function authMsg(e) {
+  var c = (e && e.code) || "";
+  var m = {
+    "auth/popup-closed-by-user": "The login window was closed. Please try again.",
+    "auth/cancelled-popup-request": "Login was cancelled. Please try again.",
+    "auth/popup-blocked": "The login popup was blocked. Allow popups or open the link in Chrome.",
+    "auth/network-request-failed": "Network problem. Check your internet and try again.",
+    "auth/unauthorized-domain": "This website address is not authorized for login yet.",
+    "auth/account-exists-with-different-credential": "An account already exists with a different sign-in method.",
+    "auth/operation-not-allowed": "Google sign-in is not enabled."
+  }[c];
+  return m ? _t(m) : authErrorText(e);
+}
+var booted = null;
+async function doSignOut() {
+  var u = curUser;
+  stopHeartbeat();
+  begin();
+  try { await Promise.race([nxFlush(), new Promise(function (r) { setTimeout(r, 3000); })]); } catch (e0) {}
+  try { await signOutUser(); } catch (e) { toast(_t("Problem signing out, please try again")); return; }
+  try { sessionStorage.removeItem("noor_login_logged"); } catch (e2) {}
+  if (u) clearUserData(u.uid);
+}
+
+function boot() {
+  if (!configReady) { showGate("setup"); return; }
+  showGate("loading");
+  watchAuth({
+    onSignedOut: function () {
+      stopHeartbeat();
+      booted = null;
+      curUser = null;
+      nxHeader();
+      showGate("login");
+    },
+    onSignedIn: async function (user) {
+      if (booted === user.uid) return;
+      booted = null;
+      curUser = null;
+      showGate("loading");
+      if (user.emailVerified !== true) { showGate("denied", _t("Your email is not verified.")); return; }
+      var acc = await checkAccess(user); // fail-closed: error aaye to catch -> error screen, app nahi khulta
+      if (!acc.allowed) { showGate("denied"); return; }
+      var first = true;
+      try { first = sessionStorage.getItem("noor_login_logged") !== user.uid; } catch (e) {}
+      curUser = user;
+      nxHeader();
+      await upsertUser(user, first);
+      if (first) {
+        await logEvent("login");
+        try { sessionStorage.setItem("noor_login_logged", user.uid); } catch (e) {}
+      }
+      booted = user.uid;
+      startHeartbeat();
+      gate.hidden = true;
+      shell.hidden = false;
+      go("home");
+      nxPullProfile();
+      nxPullScores();
+      try { var gt = sessionStorage.getItem("noor_goto"); if (gt) { sessionStorage.removeItem("noor_goto"); go(gt); } } catch (e3) {}
+    },
+    onError: function (e) { showGate("error", authMsg(e)); }
+  });
+}
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () { navigator.serviceWorker.register("./sw.js").catch(function () {}); });
+}
+boot();
